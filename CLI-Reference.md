@@ -5,6 +5,11 @@ All commands take `--config <path>` (default `feat.config.json`). Exit codes are
 
 ---
 
+## feat init
+
+Scaffold a project: `feat.config.json`, a first spec (`specs/greet.feat`), and its contract.
+Refuses to overwrite an existing config (exit 2). Prints next steps.
+
 ## feat parse `<file>`
 
 Parse and validate one spec. Prints the intermediate representation (JSON) on success; on
@@ -39,12 +44,12 @@ ERROR [VERIFY_FAILED] Committed tests do not match current specs:
   Run "feat generate" and commit the updated files.
 ```
 
-## feat run `[--spec <ID>]`
+## feat run `[--spec <ID>] [--coverage]`
 
 Execute the generated suites through a vitest subprocess. Adapters load by dynamic import from
 the config (`createAdapter` contract); each test file gets its own adapter instances; capture
 windows respect per-service consistency. Writes JUnit XML when `report.format` includes
-`"junit"`.
+`"junit"`. `--coverage` passes through to the runner's coverage provider.
 
 ## feat report `[--junit]`
 

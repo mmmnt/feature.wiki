@@ -6,6 +6,8 @@ test suites — then hold the implementation to them in CI.
 
 ## Pages
 
+- **[Getting Started](Getting-Started)** — install, `feat init`, the spec → generate → implement → run loop, CI wiring.
+- **[Testing Mechanics](Testing-Mechanics)** — where generated files live, what the runner is, how execution works, coverage + reporting, integrating with an existing project.
 - **[Core Concepts](Core-Concepts)** — prediction inversion, the dual zones, the four closed
   reference spaces, the agent contract, the spec lifecycle.
 - **[Language Guide](Language-Guide)** — a guided tour of `.feat` by example; the full normative
