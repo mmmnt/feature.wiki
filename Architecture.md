@@ -151,7 +151,17 @@ interface FeatServiceAdapter {
 
 The capture window is the contract: everything the service observes between `startCapture` and
 `stopCapture` comes back as records; the matcher diffs them against the prediction. A spec that
-`seed`s a service whose adapter lacks `seed()` is a configuration error. First-party: `fs`
+Two optional methods extend the contract:
+
+- `deliver(event, payload)` — accept an event as a scenario *stimulus* (projection/policy/saga
+  triggers, ADR-0011). Delivered stimuli are excluded from capture; only the effects the system
+  produces in response are captured. Routing a `deliver` at an adapter without this method is a
+  configuration error.
+- `read(query)` — return current state as a record array; `contains` assertions diff predicted
+  records against it with subset semantics (extra state is not a violation — exclusivity claims
+  belong to `has`).
+
+`seed`s a service whose adapter lacks `seed()` is a configuration error. First-party service adapters: `fs` (directory-tree capture), `memory` (in-memory event bus for deliver-triggered specs), `stripe` (the Stripe Events API as a capture window). First-party response adapters: `handler` (in-process functions), `http` (routed requests), `playwright` (a command is a real browser journey). `fs`
 (filesystem writes/deletes within a scoped directory).
 
 ### Schema adapters — compile-time only

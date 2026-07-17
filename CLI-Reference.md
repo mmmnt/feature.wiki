@@ -77,9 +77,20 @@ Conservative, content-preserving canonicalization: trailing whitespace, blank-li
 final newline; reports tabs-in-indentation (a parse error) rather than rewriting them. `--check`
 exits 1 if anything would change.
 
-## feat watch
+## feat watch `[--run] [--json] [--src <dir>]...`
 
 Regenerates on any `.feat` or `.contract.json` change under the specs directory.
+Regeneration is byte-hash gated: a change that does not alter a generated suite does not
+re-emit or rerun it.
+
+- `--run` — run the affected generated suites after each regeneration (startup runs all).
+- `--src <dir>` (repeatable) — also watch implementation directories; a source change reruns
+  all suites without regeneration.
+- `--json` (implies `--run`) — emit NDJSON events to stdout for machine consumption:
+  `generate`, `run` (per-case results; suite names are spec anchors), `source-change`,
+  `error`. This is the contract IDE integrations consume — the VS Code extension spawns
+  `feat watch --json` and paints failing predictions on the `scenario` line of the `.feat`
+  source.
 
 ## feat diff `<file> [--ref <git-ref>]`
 
