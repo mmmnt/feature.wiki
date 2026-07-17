@@ -56,6 +56,12 @@ windows respect per-service consistency. Writes JUnit XML when `report.format` i
 Summarize the last run from the JUnit output — per-suite pass/fail counts, exit 1 if anything
 failed. `--junit` prints the XML path for CI import.
 
+- `--evidence <path>` — write a `feat-evidence/1` bundle: a digest-anchored record of the
+  spec inventory (ids, lifecycle statuses, content digests), the verify byte-lock result, the
+  most recent run's counts with a JUnit digest, and the exact toolchain versions. Free, local,
+  account-less; emit one per CI run and archive it for a longitudinal conformance record. See
+  `docs/evidence-bundle.md` in the repo.
+
 ## feat audit
 
 The buildability gate, per spec:
