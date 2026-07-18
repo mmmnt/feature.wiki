@@ -3,8 +3,8 @@
 ## Install
 
 ```sh
-npm install --save-dev @mmmnt/feature @mmmnt/feat-runtime \
-  @mmmnt/feat-adapter-handler @mmmnt/feat-adapter-fs @mmmnt/feat-schema-json
+npm install --save-dev @mmmnt/feature
+npx feat init   # scaffolds config + first spec, installs the runtime, adapters, and vitest
 ```
 
 - `@mmmnt/feature` provides the `feat` CLI.
