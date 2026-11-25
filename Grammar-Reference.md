@@ -3,7 +3,7 @@
 # The `.feat` Language — Grammar Reference v1.3
 
 > Language version: `feat 1.0`
-> Design decisions are recorded as ADRs (ADR-0001…0023) in the project decision log.
+> Design decisions are recorded as ADRs (ADR-0001…0039; 0022 onward are in docs/adr/) in the project decision log.
 > The `corpus/` directory holds canonical exemplars paired with expected-IR fixtures —
 > when this document and the corpus disagree, that is a bug in one of them; fix the spec first.
 
@@ -25,7 +25,7 @@ type <spec-type>
 status <lifecycle>              ← draft | agreed | built | verified (ADR-0008)
 observes <service>, ...         ← optional (ADR-0033): the services this spec observes; absent = all configured
 
-construct:                      ← agent zone (required, ≥1 directive + ≥1 touches)
+construct:                      ← agent zone (required, ≥1 directive; `feat audit` requires ≥1 touches)
   ...
 
 enforce:                        ← agent zone (required, ≥1 directive)
@@ -49,10 +49,25 @@ feat 1.x". Minor versions are strictly additive; majors may break.
 
 ### 1.2 Lexical rules
 
-- **Indentation-sensitive**: block membership by indentation (Python/YAML style). A section ends
-  when indentation returns to the parent level. Spaces only; a tab in leading whitespace is a
-  parse error.
-- **Comments**: `#` to end of line, allowed anywhere.
+- **Directive- and keyword-driven, not indentation-sensitive**: the parser does not read
+  indentation. A section opener (`construct:`, `enforce:`, `contract:`, `variables:`,
+  `scenario "…":`) starts a section that runs to the next opener, and inside a scenario `given:`,
+  `when:` / `deliver`, `predict …:` and `examples:` decide what the following lines are. The indentation
+  in this reference is conventional: it is how specs are written, but a spec
+  with none parses to the same IR. A line whose `{` or `[` is not closed continues on the next lines
+  until it is. Spaces only: a tab in leading whitespace is a parse error (`MALFORMED_SYNTAX`).
+- **Comments**: whole-line only. A line whose first non-blank character is `#` is skipped, outside a
+  multi-line `{ … }` / `[ … ]` value (inside one it is part of the value, and a parse error). A `#`
+  after content on the same line is not a comment:
+  - on a compiler-zone line (a `when:` or `predict` line, a `has` line, a `contract:` entry, a header
+    directive, a `scenario` opener) it is `MALFORMED_SYNTAX`, and on the pragma line `MISSING_PRAGMA`;
+  - in an agent zone it is part of the line's text: `mint an invite  # note` is captured verbatim, and a
+    `touches` or `handler at` line that carries one is no longer recognized and becomes a freeform
+    directive;
+  - on a `given:` line it turns an `execute`, `seed` or `clock at` line into freeform context;
+  - after a `response` line's closing `}` it is dropped without an error.
+
+  Write comments on their own line.
 - **Rejection ids** (ADR-0022): the `<ID>` of `rejects <ID> when …` and `predict rejection <ID>:`
   is one token, either **UPPER_SNAKE** (`[A-Z0-9_]+`, e.g. `UNIQUE_NAME`) or **UpperCamel**
   (`[A-Z][A-Za-z0-9]*`, e.g. `NotOperator`). The two forms are both valid and may be mixed in one
@@ -61,14 +76,21 @@ feat 1.x". Minor versions are strictly additive; majors may break.
   line (`notOperator`, `Not_Operator`, `not-operator`) is a `MALFORMED_SYNTAX` parse error whose
   hint names both valid forms. A `rejects` line whose id is not valid is, as before, an opaque
   enforce-zone constraint; the two-way lint (B2) then reports the predicted id with no `rejects`.
-- **No escape hatches**: every file must have at minimum the header, one construct directive,
-  one enforce directive, one contract reference, and one scenario with a prediction.
+- **Minimum**: the parser refuses a file as `MISSING_MINIMUM` unless it has a complete header
+  (`spec`, `context`, `aggregate`, `type`, `status`), at least one construct directive, one enforce
+  directive, one contract entry and one scenario. Every scenario also needs a trigger (`when:` or
+  `deliver`; without one it is `MALFORMED_SYNTAX`, "has no trigger") and a prediction: a scenario
+  without a `predict` is not a valid spec, though `MISSING_MINIMUM` does not cover it and the parser
+  reports it with no error code today.
+- **Strings**: a string in a payload, seed record or value block is `"…"`. A backslash escapes the next character, and the valid escapes are
+  JSON's single-character ones: `\"`, `\\`, `\/`, `\b`, `\f`, `\n`, `\r`, `\t`. Any other escape, including
+  `\uXXXX`, is refused with a raw `SyntaxError` from the parser rather than a coded parse error.
 
 ### 1.3 The two zones (DP-5, non-negotiable)
 
 | Zone | Sections | Parser behavior |
 | --- | --- | --- |
-| **Agent** | `construct:`, `enforce:` | Freeform natural language. Keyword-matching lines produce typed IR nodes; every other line is captured verbatim as an opaque directive. A parse error here is impossible. |
+| **Agent** | `construct:`, `enforce:` | Freeform natural language. Keyword-matching lines produce typed IR nodes; every other line is captured verbatim as an opaque directive. Header directives are still read here, as on any line of the file: a line of exactly the form `spec <ID> "<name>"`, `context <Name>`, `aggregate <Name>`, `type <type>` or `status <status>` (one token after the keyword) sets that header field, overwriting the header's value (`context Other` replaces the header context), and an unknown `type` or `status` (`status shipped`) is `MALFORMED_SYNTAX`. A line that merely starts with the word (`context matters here`) stays a directive. Section openers (`construct:`, `enforce:`, `contract:`, `variables:`, `scenario "…":`) end the zone. |
 | **Compiler** | `contract:`, `scenario`, `predict` | Strict typed grammar. Malformation is a parse error, never a silent failure. |
 
 ### 1.4 Token classes (ADR-0007 — normative)
@@ -98,7 +120,7 @@ KEYWORD-qualifier (`uuid`); `flowId: any zebra` is a parse error, not a comment.
 | `context` | `context Automation` | Bounded context |
 | `aggregate` | `aggregate Flow` | Aggregate / entity |
 | `type` | `type command` | One of: `command`, `query`, `policy`, `projection`, `saga`, `infrastructure`, `integration`, `scaffold` |
-| `status` | `status agreed` | Lifecycle (ADR-0008): `draft` → `agreed` → `built` → `verified`. The agent refuses to build a spec that is not `agreed`; the agent may *propose* the draft→agreed flip, the human can revert; tooling flips `built`/`verified`. |
+| `status` | `status agreed` | Lifecycle (ADR-0008): `draft` → `agreed` → `built` → `verified`. The agent refuses to build a spec that is not `agreed`; the agent may *propose* the draft→agreed flip, the human can revert. Nothing in the toolchain writes a status: `built` and `verified` are set by hand, by convention. |
 | `observes` | `observes log, cache` | Optional, at most once (ADR-0033). The services this spec observes, each a key of the config's `services` (closed space: an unknown key is `UNKNOWN_SERVICE_KEY`). Absent = every configured service, as before. A key written twice, a bare `observes`, an empty item or a second line is `MALFORMED_SYNTAX`. Recorded in the IR as top-level `observes`, in written order. |
 
 ---
@@ -115,8 +137,8 @@ Recognized line keywords (produce typed IR nodes):
 | `imports <X> from <path>` | `imports FlowAggregate from core/domain/flow-aggregate` |
 | `register <kind> <name> in <path>` | `register mutation createFlow in resolvers/mutations.ts` |
 | `emit to <stream-pattern>` | `emit to automation-flow-{flowId}` |
-| `touches <glob>` | `touches features/create-flow/**` — **change boundary** (ADR-0008): the build may create/modify ONLY paths matching a `touches` glob; the `handler at` path must fall inside one. Repeatable. **Always required**, even in drafts — the build-time mirror of prediction inversion. |
-| `needs <SPEC-ID>` | `needs SPEC-USR-001` — **cross-spec dependency** (ADR-0012): explicit build-order DAG; `feat audit` detects cycles; the agent builds in topological order. Repeatable. |
+| `touches <glob>` | `touches features/create-flow/**` — **change boundary** (ADR-0008): the build may create/modify ONLY paths matching a `touches` glob; the `handler at` path must fall inside one. Repeatable. The parser does not require it; `feat audit` does (B3: an error on any spec without one, drafts included) — the build-time mirror of prediction inversion. |
+| `needs <SPEC-ID>` | `needs SPEC-USR-001` — **cross-spec dependency** (ADR-0012): explicit build-order DAG; the agent builds in topological order (no tool checks the graph for cycles). Repeatable. |
 
 Any other line is a **freeform directive**, captured verbatim:
 
@@ -202,15 +224,15 @@ scenario "rejects duplicate flow name":
     projectionStore has []
 ```
 
-**Anchors (ADR-0010):** scenario names are unique within a spec (lint ERROR) and serve as
+**Anchors (ADR-0010):** scenario names are unique within a spec (the parser refuses a repeated name as `DUPLICATE_SCENARIO_NAME`) and serve as
 failure anchors — every ValidationReport assertion result carries
 `<specId> › "<scenario name>" › <surface>` (`response`, `<service>[index]`,
-`given › execute[i]`, `given › seed[i]`), so failures map to exact spec coordinates. The parser
-additionally stamps optional `loc` (line/column) on IR nodes for editor jump-to-line.
+`given › execute[i]`, `given › seed[i]`), so failures map to exact spec coordinates. The IR carries no
+`loc` (line/column); a parse error carries its line.
 
 ### 5.1 `given:` — the hybrid zone
 
-Four line kinds, freely mixed. The `seed` and `execute` lines run in the order they are written
+Six line kinds, freely mixed. The `seed` and `execute` lines run in the order they are written
 (ADR-0025), so a given states history in sequence: `execute EnableX { … }` then `seed s [ XDisabled … ]`
 leaves the seeded event as the latest. A given with both kinds records their written order in the IR as
 `given.order`, an array of `"seed"` and `"execute"` (the n-th of a kind names `seeds[n]` or
@@ -222,7 +244,8 @@ leaves the seeded event as the latest. A given with both kinds records their wri
 | `execute` | `execute [(as <actor>)] <Command> { <json> }` | Runs the command through the **response adapter** before the capture window opens (INV-9) |
 | `seed` (ADR-0003) | `seed <service> [ <records> ]` or `seed <service> from "<path.json>"` | Injects state directly through the service adapter's `seed()`; fixture form for bulk state |
 | `fault` (ADR-0023) | `fault <service> <Operation> <Fault> [{ <json> }] [once \| times <n> \| until reset]` | Declares a **logical fault** the product will return, as a precondition armed after the seeds and the `given` executes and before the capture window, in written order. Consumed by the system's next call of `<Operation>` on `<service>` (`once`, the default), the next `<n>` calls (`times <n>`, `n` ≥ 1), or every call until the case ends (`until reset`). `<service>` is a configured service key (INV-7). `<Operation>` is UpperCamel; `<Fault>` is UpperCamel or UPPER_SNAKE (§1.2); both are the **adapter's vocabulary**, not the language's. The optional `{ … }` is literal data for the adapter (no matchers, no `@when`). The IR is `given.faults[]` = `{ service, operation, fault, detail?, times }`, `times` always present (`1`, `n`, or `"reset"`). |
-| `clock at` (ADR-0012, ADR-0023) | `clock at "2026-07-16T00:00:00Z"` | Freezes scenario time: an ISO-8601 instant **with a zone designator**. The harness delivers it on every case (a `null` when the case has no `clock at`), after the resets and before anything runs, to every adapter that offers the optional `setClock(clock)` hook. The **response adapter** must offer the hook, or a case that uses `clock at` is a configuration error (`CLOCK_UNSUPPORTED`) before any effect — never a silent pass. Which adapters offer it: none yet (the handler adapter's side, SPEC-ADPHND-001, is not built); remote protocols need their own test-time hooks. `now()`/`iso()` in `variables:` honour the clock regardless. |
+| `clock at` (ADR-0012, ADR-0023) | `clock at "2026-07-16T00:00:00Z"` | Freezes scenario time: an ISO-8601 instant **with a zone designator**. The harness delivers it on every case (a `null` when the case has no `clock at`), after the resets and before anything runs, to every adapter that offers the optional `setClock(clock)` hook. The **response adapter** must offer the hook, or a case that uses `clock at` is a configuration error (`CLOCK_UNSUPPORTED`) before any effect — never a silent pass. The handler and stdio-jsonrpc response adapters offer it; other remote protocols need their own test-time hooks. `now()`/`iso()` in `variables:` honour the clock regardless. |
+| `random seed` (ADR-0029) | `random seed <n>` | Seeds the system's random source for the case: `<n>` is a whole number from 0 to 2^53 − 1, recorded as `given.random`; any other line that begins `random seed` is `MALFORMED_SYNTAX`. The harness delivers it after the clock to the **response adapter's** optional `setSeed(seed)`, and `setSeed(null)` on the first case after a seeded one, so a seed never reaches the next case; a case that neither seeds nor follows a seeded case sends nothing. A response adapter without the hook is a configuration error (`RANDOM_UNSUPPORTED`) before any effect. The stdio-jsonrpc response adapter offers it (the host protocol's `setSeed` request). What a seed means is the host's: the same seed yields the same draws in the same order within the case. Corpus exemplar: `corpus/given-ref/`. |
 
 Seed records take **full literal values only** — no matchers, no `@when` (seeds are writes, and
 `given` precedes `when`). Optional `with <Schema>` validates seed data at generate time.
@@ -300,13 +323,15 @@ The spec `type` declares its trigger discipline (parse error on mismatch):
 
 | Spec types | Trigger | Form |
 | --- | --- | --- |
-| `command`, `query` | `when:` | `when [(as <actor>)]: <Command> { <json> }` — exactly one; command ∈ `response.commands`; actor ∈ `response.actors` or reserved `anonymous`, omitted = `actors.default` (ADR-0012) |
+| `command`, `query` | `when:` | `when [(as <actor>)]: <Command> { <json> }` — one per scenario; a second `when:` replaces the first (the last one wins); command ∈ `response.commands`; actor ∈ `response.actors` or reserved `anonymous`, omitted = `actors.default` (ADR-0012) |
 | `projection`, `policy`, `saga` | `deliver` | `deliver <EventType> { <json> }` `to <service>` or `to response` (ADR-0036: the response role's invoke host; `response` is reserved, never a service key) — one or more, in order; saga sequences chain multiple lines |
 
 Delivered stimuli are **excluded from capture** — they are the input, not the output — so
 `eventStore has []` on a projection asserts "the projection emitted nothing new."
-Deliver-triggered scenarios have **no `response` surface**, and `predict rejection` is invalid
-for them (lint ERROR; `success`/`error` only).
+A deliver-triggered scenario's `response` surface is the answer to its delivery `to response` (ADR-0036, ADR-0037):
+when the response adapter's `deliver()` answers, the last delivery to `response` that answered is the case's captured
+response, compared exactly as a `when:` answer. A `response` predicted when no delivery to `response` answered fails
+(`response: no response captured`).
 
 ### 5.3 `predict` — the measurement contract
 
@@ -323,7 +348,7 @@ Prediction lines:
 | Form | Meaning |
 | --- | --- |
 | `response <status> <Schema> [{ <value block> }]` | Response surface: status + body schema (+ optional value assertions) |
-| `<service> has [ <record>, ... ]` | Exactly these records **captured** (writes during the window) |
+| `<service> has [ <record>, ... ]` | Exactly these records **captured** (writes during the window). One per service: a second `has` for the same service replaces the earlier one (the last one wins). |
 | `<service> has []` | Zero records captured (explicit absence assertion) |
 | `<service> has ordered [...]` / `has unordered [...]` | Ordering override (ADR-0004) |
 | `<service> contains [ <record>, ... ]` | **Resulting state** via adapter `read()` (ADR-0011) — polled to convergence for eventual services; may appear alongside `has` for the same service |
@@ -398,6 +423,7 @@ record      := DOTTED-IDENT:type "with" IDENT:schemaName [ [ "partial" ] valueBl
 DOTTED-IDENT := IDENT { "." IDENT }                                  # ADR-0015: adapters own the type vocabulary
 valueBlock  := "{" { IDENT:field ":" matcher } "}"
 matcher     := LITERAL | "@when." PATH | "@deliver" [ "[" INT "]" ] "." PATH
+             | "@given" [ "[" INT "]" ] ".response." PATH           # ADR-0028: the given's response
              | "@" IDENT:serviceKey [ "[" INT "]" ] "." PATH        # ADR-0021: cross-surface
              | "any" [ "uuid"|"timestamp"|"string"|"number"|"boolean" ]
              | "matching" STRING | "absent" | valueBlock
@@ -407,6 +433,7 @@ matcher     := LITERAL | "@when." PATH | "@deliver" [ "[" INT "]" ] "." PATH
 list        := "[" { part } "]"                                       # ADR-0034
 part        := list | "{" { IDENT:field ":" part } "}" | matcher     # an object in a list is exact; never "absent"
 operand     := LITERAL | "@when." PATH | "@deliver" [ "[" INT "]" ] "." PATH
+             | "@given" [ "[" INT "]" ] ".response." PATH
              | "@" IDENT:serviceKey [ "[" INT "]" ] "." PATH
              | "any" ( "uuid"|"timestamp"|"string"|"number"|"boolean" )
              | "matching" STRING | PLACEHOLDER | "matching" PLACEHOLDER
@@ -418,14 +445,14 @@ operand     := LITERAL | "@when." PATH | "@deliver" [ "[" INT "]" ] "." PATH
 | --- | --- |
 | `"str"`, `42`, `true`, `null` | Strict equality |
 | `@when.<path>` | Equals the value sent in the `when:` payload |
-| `@given.response.<path>` | **Input-side, not a matcher.** Usable in `execute`, `when:`, and `deliver` payloads; reads the most recent preceding `execute`'s response body, so a scenario can name an id the system minted during setup. Unresolvable references fail the case rather than passing the literal through. |
+| `@given.response.<path>` / `@given[i].response.<path>` | **The given's response** (ADR-0028): a matcher in any value block of a prediction (`response`, records) and an operand of `not`, as well as an input-side reference in `execute`, `when:` and `deliver` payloads. `@given.response` reads the response body of the most recent preceding `execute`; `@given[i].response` the i-th `execute` of the `given`, 0-based, in written order (ADR-0025). So a scenario can name an id the system minted during setup (`inviteId: @given.response.inviteId`) or predict a fresh draw (`code: not @given.response.code`). A reference that cannot resolve (no `execute`, an index out of range, a path absent on that body) fails the case: a violation, never a pass; only the body is addressable, not the status. IR: `{ "matcher": "givenRef", "index"?: <int>, "path": "<path>" }`. Corpus exemplar: `corpus/given-ref/`. |
 | `@deliver.<path>` / `@deliver[i].<path>` | Equals the value in the delivered stimulus (index required for saga sequences) |
 | `@<service>[i].<path>` | **Cross-surface capture reference** (ADR-0021): equals a value captured on another surface in the same scenario. `<service>` is a configured service key (INV-7); `[i]` selects the i-th record captured on it in **capture order**, defaulting to `0`. Use it when a value travels between surfaces and no literal can name it — a system-minted id written to one surface and recorded on another. A reference that cannot resolve (unknown index, absent field) is a **violation**, never a silent pass. |
 | `any` | Present, any value |
 | `any uuid` · `any timestamp` · `any string` · `any number` · `any boolean` | Present + format/type check |
 | `matching "<regex>"` | String matches pattern |
 | `absent` | Field must not exist |
-| `not <matcher>` | **Negation** (ADR-0027): the field is present and `<matcher>` fails on its value — `cycleId: not @log[0].data.cycleId` (a redo's id differs from the first attempt's), `status: not "Failed"`, `ref: not matching "^tmp-"`, `id: not any uuid`. An absent field fails `not M` whatever `M` is. The operand is a literal, an `@when` / `@deliver` / `@<service>[i]` reference, `any <type>`, `matching "<regex>"`, or an outline placeholder. A reference operand that cannot resolve (a service that captured nothing, an index out of range, a path absent on the referent) is a **violation**, as a plain reference is. Refused as `MALFORMED_SYNTAX`: `not not M` (write `M`), `not absent` (write `any`), `not any` without a type (it can never pass; write `absent`), `not { … }` (negate a field inside the block instead) and a bare `not`. A violation names the negated matcher and, for a reference, the value it resolved to: `expected not @log[0].data.cycleId (= "c-1"), got "c-1"`. IR: `{ "matcher": "not", "operand": <matcher> }`. Corpus exemplar: `corpus/not-matcher/`. |
+| `not <matcher>` | **Negation** (ADR-0027): the field is present and `<matcher>` fails on its value — `cycleId: not @log[0].data.cycleId` (a redo's id differs from the first attempt's), `status: not "Failed"`, `ref: not matching "^tmp-"`, `id: not any uuid`. An absent field fails `not M` whatever `M` is. The operand is a literal, an `@when` / `@deliver` / `@given` / `@<service>[i]` reference, `any <type>`, `matching "<regex>"`, or an outline placeholder. A reference operand that cannot resolve (a service that captured nothing, an index out of range, a path absent on the referent) is a **violation**, as a plain reference is. Refused as `MALFORMED_SYNTAX`: `not not M` (write `M`), `not absent` (write `any`), `not any` without a type (it can never pass; write `absent`), `not { … }` (negate a field inside the block instead) and a bare `not`. A violation names the negated matcher and, for a reference, the value it resolved to: `expected not @log[0].data.cycleId (= "c-1"), got "c-1"`. IR: `{ "matcher": "not", "operand": <matcher> }`. Corpus exemplar: `corpus/not-matcher/`. |
 | `f32 <dims> sha256 "<hex>"` | **f32 digest** (ADR-0030): the field is an array of exactly `<dims>` numbers, each exactly an IEEE-754 single (`Math.fround(x) === x`), and the sha256 of the values written as consecutive 4-byte little-endian f32s is `<hex>` (64 lowercase hex) — `embedding: f32 384 sha256 "9c1e…"` predicts a pinned encoder's vector exactly in one line. Each check is a violation, the first failing one reported: absent; not an array of numbers; wrong length (`expected 384 f32 values, got 512`); a value that is not an f32 (`value [17] = 0.1 is not an f32 (the nearest f32 is 0.10000000149011612)`); a differing digest (both shown in full). A malformed IR is a violation, never a pass. Refused as `MALFORMED_SYNTAX` with the form as hint: a length that is not a positive integer, a digest that is not 64 lowercase hex, a missing part, and `not f32 …` (a negated digest pins nothing). No outline placeholders. IR: `{ "matcher": "f32Digest", "dims": <int>, "sha256": "<hex>" }`. Corpus exemplar: `corpus/f32-digest/`. |
 | `equals fixture "<path>"` | **Golden fixture** (ADR-0013): deep structural equality against a JSON fixture (key-order insensitive, array-order sensitive). Also valid directly on `response` and on records (`<Type> with <Schema> equals fixture "<path>"`, incl. `contains`) — there it is mutually exclusive with a value block. Fixture resolves relative to the spec, inlines at compile time, and must validate against the position's schema (type-safe goldens). No escape clause — dynamic fields belong in value blocks. |
 | `{ ... }` | **Nested value block — exact** (ADR-0039): each declared field passes its matcher and every other key of the object is a violation (`a › payload: UNPREDICTED field 'workspace' = "6f96…"`), inside a `partial` block too; `absent` is allowed in it; write the field `any` to leave a sub-object unchecked |
@@ -549,17 +576,19 @@ Deterministic header, no timestamp:
 ```
 
 Same inputs → byte-identical file (INV-3); `feat verify` is a byte compare. Generated files are
-excluded from user formatters (`specs.outputPattern` in `.prettierignore`; `feat audit` warns).
+excluded from user formatters (list `specs.outputPattern` in `.prettierignore`).
 Generated tests import only `@mmmnt/feat-runtime` and run standalone under `npx vitest`.
 
 ---
 
 ## 8. The agent contract (ADR-0008)
 
-- **Buildability** (ERROR-level lint): B1 `handler at` present for code-producing types;
-  B2 two-way rejection traceability (`rejects` ↔ `predict rejection`); B3 `touches` present.
+- **Buildability** (`feat audit` checks, not `feat lint`): B1 `handler at` present for code-producing types;
+  B2 two-way rejection traceability (`rejects` ↔ `predict rejection`); B3 `touches` present. Each failure is an
+  audit `ERROR`, on any spec whatever its status, and makes `feat audit` exit `1`.
 - **Lifecycle**: the agent builds only `status agreed` specs; it may propose draft→agreed
-  (human can revert); `built`/`verified` are flipped by tooling, never by hand.
+  (human can revert). Nothing in the toolchain writes a status: `built` and `verified` are set by
+  hand, by convention.
 - **Ambiguity protocol**: on an ambiguous directive the agent halts that spec and asks —
   never guesses. The ambiguity is recorded to flmnt; the spec file is not annotated or demoted.
   Resolution is a spec edit after the human answers. Ambiguity count per spec is the standing
@@ -570,15 +599,15 @@ Generated tests import only `@mmmnt/feat-runtime` and run standalone under `npx 
 **Block openers:** `spec` `context` `aggregate` `type` `status` `construct:` `enforce:` `contract:`
 `scenario` `scenario outline` `given:` `when:` `predict` `examples:`
 **Status values:** `draft` `agreed` `built` `verified`
-**Trigger/actor:** `deliver … to` `as` `anonymous` · **Given:** `clock at` `fault`
+**Trigger/actor:** `when:` `deliver … to` (`to response`) `as` `anonymous`
 **Contract:** `input` `response` `event` `record` `error` `stream` `from`
-**Construct:** `handler at` `imports … from` `register … in` `emit to` `touches`
+**Header:** `observes` · **Spec variables:** `variables:`
+**Construct:** `handler at` `imports … from` `register … in` `emit to` `touches` `needs`
 **Enforce:** `rejects … when`
-**Given:** `execute` `seed` `from` `with`
-**Trigger:** `when:` `deliver … to`
+**Given:** `execute` `seed` `from` `with` `fault` `clock at` `random seed`
 **Predict:** `success` `rejection` `error` `response` `has` `contains` `ordered` `unordered` `with` `equals fixture`
-**Value blocks:** `any` (`uuid` `timestamp` `string` `number` `boolean`) `matching` `absent` `not` `f32 … sha256`
-`@when.<path>`
+**Value blocks:** `any` (`uuid` `timestamp` `string` `number` `boolean`) `matching` `absent` `not` `f32 … sha256` `partial`
+`@when.<path>` `@given[i].response.<path>` `@deliver[i].<path>` `@<service>[i].<path>`
 **Pragma:** `feat <major>.<minor>`
 
 ---

@@ -2,7 +2,7 @@
 
 # The evidence bundle (`feat-evidence/2`)
 
-`feat report --evidence <path>` writes a self-contained, digest-anchored record
+`feat report --evidence [--out <path>]` writes a self-contained, digest-anchored record
 of a project's spec state and verification results at a point in time:
 
 - **spec inventory** — every discovered spec with its id, lifecycle status, and
@@ -12,7 +12,7 @@ of a project's spec state and verification results at a point in time:
 - **run** — the most recent `feat run` result (test/failure/error counts and a
   digest of the JUnit artifact), when one exists;
 - **producer** — the exact `@mmmnt` toolchain versions in effect;
-- **project** — the language version and a digest of `feat.config.json`.
+- **project** — the language version, the config digests, the adapter bindings and the environment.
 
 The schema is `schemas/evidence.schema.json` (also shipped inside the
 `@mmmnt/feature` package for programmatic consumers).
@@ -32,14 +32,14 @@ pointed at. Absent from the config, absent from the bundle.
 
 Producing bundles is free, local, and requires no account — like every
 capability in the toolchain. The `signature` field is null when produced
-locally; attestation (signing on ingestion, and the ledger of bundles over
-time) is account-side functionality.
+locally. Signed attestations stored in a hosted ledger are the commercial
+version of Feature, which is paid; free accounts have no dashboard access.
 
 ## Producing
 
 ```sh
 feat run                             # optional — populates the run block
-feat report --evidence evidence.json
+feat report --evidence --out evidence.json
 ```
 
 Production never fails the build by itself: a project whose specs don't parse
@@ -89,10 +89,9 @@ spec text keeps its ${expressions}; the bundle replays the substitution.
 `/2` is a strict superset of `/1`: every `/1` field is unchanged, and when a
 run artifact exists the bundle additionally carries `runs` — one entry per
 scenario with its spec id, pass/fail status, duration, and the parsed
-prediction-violation rows (`{path, expected, got}` at spec coordinates). This
-is the exact envelope the dashboard's violation view renders (its demand
-contract: feature-dashboard `SPEC-FD-037`): what was predicted, what was
-captured, and where they diverged — provenance-grade, not prose.
+prediction-violation rows (`{path, expected, got}` at spec coordinates): what
+was predicted, what was captured, and where they diverged — provenance-grade,
+not prose.
 
 Stage 1 (this contract) derives `runs` from the JUnit artifact; the parse is
 lenient — an unparseable failure still records the failed scenario, never
@@ -100,8 +99,7 @@ drops it. Stage 2 moves production to a structured run sidecar written by the
 harness itself (the ADR-0017 sidecar pattern), replacing text parsing with
 recorded fact; the bundle shape does not change.
 
-Consumers accepting `/1` accept `/2` by ignoring `runs`; the dashboard ledger
-accepts both contracts.
+Consumers accepting `/1` accept `/2` by ignoring `runs`.
 
 ## The spec's face (`feat-evidence/2` additive)
 
@@ -109,16 +107,15 @@ Each `specs[]` entry carries, beyond its digests and status, the identity the
 spec declares — `name`, `context`, `aggregate`, `type`, the construct's
 `handler` path — and `excerpt`: zone-tagged source lines (`header` · `agent` ·
 `compiler` · `blank`) up to the second scenario, capped at 60. The excerpt is
-deterministic — same source, same excerpt — so the dashboard's spec-detail
-view renders the contract's face without a second fetch or a second truth.
+deterministic — same source, same excerpt — so a consumer of the bundle can
+show the contract's face without a second fetch or a second truth.
 Unparseable specs carry none of these; the honest inventory row stands alone.
 
 ## The spec's IR facets (`feat-evidence/2` additive)
 
 Parseable entries also carry the raw material of a *semantic diff between two
 stored versions* — the comparison `feat diff` makes against a git ref, made
-possible against a ledger where the versions live in the workspace chain, not
-in anyone's working tree:
+possible between two stored bundles, with no working tree:
 
 - `scenarios` — one `{ name, digest }` per scenario, the digest taken over the
   scenario's IR with source locations excluded. Two versions differ
