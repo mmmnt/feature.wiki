@@ -2,14 +2,15 @@
 
 How the toolchain is put together: the packages and the rule that orders them, the pipeline from
 `.feat` to a passing suite, the adapter interface, and the Feat Host Protocol. Each package's page
-has its full API; this page is the map.
+has its full API, [Package Reference](Package-Reference) lists every package with its version, and
+[Pipeline](Pipeline) follows one spec through each stage; this page is the map.
 
 ---
 
 ## 1. Packages
 
-All packages are published to npm under `@mmmnt`, licensed BSD-3-Clause, and released together at
-one version.
+All packages are published to npm under `@mmmnt`, licensed BSD-3-Clause, and in one fixed version
+group, released together.
 
 | Package | Responsibility | Depends on (`@mmmnt`) |
 | --- | --- | --- |
@@ -22,11 +23,11 @@ one version.
 | [@mmmnt/feat-analyze](@mmmnt-feat-analyze) | Pure lint, audit (B1 to B3) and formatting over specs. | types |
 | [@mmmnt/feature](@mmmnt-feature) | The `feat` CLI. Owns the commands, schema resolution, evidence and exit codes, and delegates the rest. | types, runtime, core, derive, emit-ts, runner, analyze |
 | [@mmmnt/feat-grammar](@mmmnt-feat-grammar) | The TextMate grammar for `.feat`, used by the [VS Code Extension](VS-Code-Extension). | none |
-| [@mmmnt/feat-adapter-kit](@mmmnt-feat-adapter-kit) | Conformance suites for adapter authors. | types |
+| [@mmmnt/feat-adapter-kit](@mmmnt-feat-adapter-kit) | Conformance suites for adapter authors. `vitest` is a peer. | types |
 | [@mmmnt/feat-cdk](@mmmnt-feat-cdk) | A response adapter that derives a deployment from a CDK cloud assembly. | types |
 
 Adapters live under [`adapters/`](https://github.com/mmmnt/feature/tree/main/adapters); see
-section 5 and the sidebar.
+section 5 and [Package Reference](Package-Reference#adapters).
 
 ### The dependency law
 
@@ -34,8 +35,9 @@ section 5 and the sidebar.
 clock, no randomness, no environment. `analyze` is pure too. Adapters are leaves: each exports
 `createAdapter(config)`, depends on `@mmmnt/feat-types`, and never imports a pipeline package. A few
 product adapters build on shared adapter libraries (`@mmmnt/feat-adapter-stdio-jsonrpc` for seed
-transforms, `@mmmnt/feat-fault-proxy` for transport faults), which are themselves leaves. The CLI
-sits on top and is the only package that depends on everything.
+transforms, `@mmmnt/feat-fault-proxy` for transport faults), which are themselves leaves;
+`feat-fault-proxy` is a library, not an adapter, and depends only on `toxiproxy-node-client`. The CLI
+sits on top and is the only package that depends on the whole pipeline.
 
 The runtime is the only Feature code in a consumer's test process, which is why it stays small. The
 runtime never imports an adapter package; it loads adapters by specifier at run time.
@@ -60,7 +62,8 @@ runtime never imports an adapter package; it loads adapters by specifier at run 
                  └─ feat-runtime harness in each file → adapters → the system under test
 ```
 
-`feat generate` writes nothing unless every spec succeeds. `feat run` regenerates in memory only to
+[Pipeline](Pipeline) describes each stage and the functions it calls. `feat generate` writes nothing
+unless every spec succeeds. `feat run` regenerates in memory only to
 learn each file's path and the faults it arms; it runs the committed files and does not compare them,
 so CI runs `feat verify` first.
 
@@ -222,8 +225,8 @@ ADR-0023 made every new member optional, so an adapter that declares nothing sti
   and the evidence bundle records which mode each binding used.
 - **The clock.** `setClock` is delivered on every case after the resets, with an ISO-8601 instant or
   `null`. A case with `clock at` against a response adapter without it is `CLOCK_UNSUPPORTED`. The
-  handler adapter passes `{ clock: { now, iso, frozen } }` as the handler's third argument rather than
-  patching `Date`.
+  handler adapter passes `ctx = { clock, namespace }` as the handler's third argument, with
+  `clock.now()`, `clock.iso()` and `clock.frozen`, rather than patching `Date`.
 - **Faults.** An adapter offers a catalog and implements `fault(arm)`; the harness arms after seeds
   and executes and before the capture window, in written order. An arm outside the catalog, or with a
   count it does not declare, is `FAULT_UNSUPPORTED`. With `firedFaults`, an unconsumed arm is

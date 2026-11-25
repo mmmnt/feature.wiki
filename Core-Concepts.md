@@ -2,7 +2,8 @@
 
 The model behind Feature: what a `.feat` spec is, what the toolchain checks, and what it guarantees.
 The [Grammar Reference](Grammar-Reference) is the normative definition of the language; this page
-explains why it is shaped the way it is.
+explains why it is shaped the way it is. [Getting Started](Getting-Started) runs a first spec end to
+end.
 
 ---
 
@@ -218,10 +219,12 @@ The parser turns a spec into a BuiltSpec: a JSON document with no source locatio
 language-neutrally by
 [`schemas/builtspec.schema.json`](https://github.com/mmmnt/feature/blob/main/schemas/builtspec.schema.json)
 and typed in [@mmmnt/feat-types](@mmmnt-feat-types). Everything downstream (derive, emit, lint,
-audit, evidence) reads the IR, never the source text. `feat parse <file>` prints it.
+audit, evidence) reads the IR, never the source text. `feat parse <file>` prints it, and
+[Pipeline](Pipeline) follows it through each stage.
 
 The [`corpus/`](https://github.com/mmmnt/feature/blob/main/corpus/README.md) pairs each exemplar
-`.feat` with its expected `.ir.json`, and the parser is tested against every pair. A language change
+`.feat` with its expected `.ir.json` ([Sample Files](Sample-Files#the-corpus) lists them), and the
+parser is tested against every pair. A language change
 lands in four layers at once: the grammar reference, a corpus exemplar, the parser and IR, and the
 whole corpus re-validated.
 

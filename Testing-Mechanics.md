@@ -1,8 +1,9 @@
 # Testing Mechanics
 
 How generated suites are produced, checked and run, what a run leaves behind, and how Feature's own
-repository gates a change locally and in CI. The command reference is on
-[@mmmnt/feature](@mmmnt-feature).
+repository tests itself. The command reference is on [@mmmnt/feature](@mmmnt-feature);
+[Getting Started](Getting-Started) runs each command on the starter project, and [CI/CD](CI-CD)
+describes Feature's own workflows and local gate.
 
 ---
 
@@ -95,7 +96,7 @@ the base config unless `FEAT_CONFIG` names another tier. A file that arms an exc
 | --- | --- |
 | `0` | every test passed |
 | `1` | a validation failure: a failed prediction, a parse or seed error, drift, an empty pass |
-| `2` | a configuration error: a refused config, an adapter that cannot be loaded, no environment, no vitest, or a harness refusal such as `CLOCK_UNSUPPORTED`, `MODE_UNSUPPORTED`, `FAULT_UNSUPPORTED`, `SEED_UNSUPPORTED`, `DELIVER_UNSUPPORTED` or a `NAMESPACE_*` code |
+| `2` | a configuration error: a refused config, an adapter that cannot be loaded, no environment, no vitest, or a harness refusal such as `CLOCK_UNSUPPORTED`, `MODE_UNSUPPORTED`, `FAULT_UNSUPPORTED`, `SEED_UNSUPPORTED`, `RANDOM_UNSUPPORTED`, `DELIVER_UNSUPPORTED`, `ROUTE_UNLOADABLE` or a `NAMESPACE_*` code |
 
 A harness refusal happens in a suite's `beforeAll` or before a case has any effect, so Vitest would
 report it as skipped tests; the runner's reporter spots the `Configuration error (exit 2):` prefix
@@ -165,71 +166,8 @@ pnpm corpus:validate  # corpus IR, contracts and configs against schemas/
 node packages/feature/bin/run.js verify && node packages/feature/bin/run.js run
 ```
 
-### The local gate
-
-[`scripts/ci-local.sh`](https://github.com/mmmnt/feature/blob/main/scripts/ci-local.sh) runs the
-ubuntu jobs of [`.github/workflows/ci.yml`](https://github.com/mmmnt/feature/blob/main/.github/workflows/ci.yml)
-locally, before every push (ADR-0031). It reads the jobs from `ci.yml` itself
-(`scripts/ci-local-plan.mjs`), checks a fresh `git archive` of the commit (never the working tree),
-and runs it in a container from a digest-pinned `node:<major>-bookworm` image
-(`scripts/ci-local.images.json`) at the Node version in `.tool-versions`. It needs Docker and an
-installed workspace.
-
-```sh
-scripts/ci-local.sh               # the full gate on HEAD; a pass leaves a pass record
-scripts/ci-local.sh --changed     # while working: changed packages and their dependents since origin/main; no record
-scripts/ci-local.sh --since <ref> # the same against another base
-scripts/ci-local.sh --rebased     # after a rebase: what differs from ORIG_HEAD, which must have a record
-scripts/ci-local.sh --node 26     # another matrix Node; --all runs every one
-scripts/ci-local.sh --job spec    # a subset of jobs; --ref <commit> checks another commit
-scripts/ci-local.sh --list        # print what would run
-```
-
-- **Pass record.** A passing run of the default selection writes
-  `feat-ci-local/passed/<commit>-<runner>` in the clone's git directory, where `<runner>` hashes the
-  gate's own scripts and image pins; changing the gate makes every record stale.
-  `scripts/ci-local.sh --record-path` prints the path. `--changed` and `--since` leave no record; a
-  shared root (lockfile, build config, `scripts/`, `.github/`, `schemas/`, `corpus/`, the grammar
-  reference) widens them to the full gate, and a change that maps to nothing they run is refused.
-- **Pre-push.** [`.githooks/pre-push`](https://github.com/mmmnt/feature/blob/main/.githooks/pre-push)
-  runs nothing. It refuses a push unless every pushed commit has a pass record, and says what to run.
-  Enable it once per clone with `git config core.hooksPath .githooks`.
-- **Limits.** One gate runs at a time per machine (`scripts/gate-lock.sh`, a host-wide lock plus a
-  Docker CPU check). A run stops after 30 minutes (`CI_LOCAL_MAX_SECONDS`) and refuses to start with
-  under 20 GB free in the Docker VM (`CI_LOCAL_DISK_MIN_GB`). Vitest workers default to 3
-  (`CI_LOCAL_MAX_WORKERS`) and workspace tests run two packages at once
-  (`CI_LOCAL_TURBO_CONCURRENCY`). Turbo's build cache and the pnpm store persist in Docker volumes
-  named `feat-ci-cache-*`; `test` and `typecheck` are never cached. Containers a run's tests start are
-  removed afterwards (`scripts/docker-sweep.sh`).
-- A job CI runs on another OS (feat-cdk on Windows) is left to CI.
-
-### CI
-
-[`.github/workflows/ci.yml`](https://github.com/mmmnt/feature/blob/main/.github/workflows/ci.yml)
-runs on pull requests, on the merge queue and on pushes to `main`:
-
-| Job | Runs on | Steps |
-| --- | --- | --- |
-| Typecheck & corpus | ubuntu, Node 24 | install, build, `pnpm typecheck`, `pnpm corpus:validate`, the gate's own test (`scripts/ci-local.test.sh`) |
-| Workspace tests | ubuntu, Node 22, 24, 26 | install, build, Chromium on Node 24 for the Playwright adapter, `turbo run test` |
-| feat-cdk on Windows | windows, Node 24 | build and test `@mmmnt/feat-cdk` |
-| Spec chain | ubuntu, Node 22, 24, 26 | install, build, `feat verify`, `feat audit`, `feat lint`, `feat run --coverage`; on Node 24 the JUnit and lcov files are uploaded as `feat-reports` |
-
-Other workflows:
-[`release.yml`](https://github.com/mmmnt/feature/blob/main/.github/workflows/release.yml) (below),
-[`extension.yml`](https://github.com/mmmnt/feature/blob/main/.github/workflows/extension.yml)
-(publishes the VS Code extension),
-[`wiki-sync.yml`](https://github.com/mmmnt/feature/blob/main/.github/workflows/wiki-sync.yml)
-(regenerates the package, ADR and reference pages of this wiki from the repository on every push to
-`main` that changes them) and `dependabot-auto-merge.yml`.
-
-### Releases
-
-Every `@mmmnt/feat*` package and `@mmmnt/feature` is in one fixed version group
-([`.changeset/config.json`](https://github.com/mmmnt/feature/blob/main/.changeset/config.json)) and
-released together at one version. After CI succeeds on `main`, the release workflow turns the merged
-pull request's conventional-commit title into a changeset (`feat` minor; `fix`, `perf`, `refactor`
-patch; `!` or `BREAKING CHANGE` major; anything else no release), and the mmmnt bot opens or updates a
-`chore: version packages` pull request. Merging it publishes every package to npm through trusted
-publishing with provenance, creates one `vX.Y.Z` tag and GitHub Release, and publishes the VS Code
-extension at the same version. Tags are never pushed by hand.
+`feat verify`, `feat audit`, `feat lint` and `feat run --coverage` over these specs are CI's
+`Spec chain` job, on Node 22, 24 and 26. Before a push, [`scripts/ci-local.sh`](https://github.com/mmmnt/feature/blob/main/scripts/ci-local.sh)
+runs CI's ubuntu jobs in containers on a fresh archive of the commit, and the `pre-push` hook refuses
+a commit without its pass record. [CI/CD](CI-CD) has the jobs, the local gate and the release flow;
+[Contributing](Contributing) has the setup.
