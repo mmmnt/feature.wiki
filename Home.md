@@ -1,28 +1,35 @@
-# Feature Wiki
+# Feature
 
-Feature is the `.feat` execution specification language and toolchain: specs that instruct an
-agent how to build, predict every observable effect, and compile deterministically into complete
-test suites — then hold the implementation to them in CI.
+Feature is the `.feat` execution specification language and its toolchain. A `.feat` file says
+what a feature does and predicts every observable effect; `feat` compiles it deterministically into
+a complete test suite, and any effect the spec did not predict fails the run.
 
-## Pages
+Start with the [README](https://github.com/mmmnt/feature#readme): install, the quick start, every
+`feat` command and the package table. This wiki goes deeper.
 
-- **[Getting Started](Getting-Started)** — install, `feat init`, the spec → generate → implement → run loop, CI wiring.
-- **[Testing Mechanics](Testing-Mechanics)** — where generated files live, what the runner is, how execution works, coverage + reporting, integrating with an existing project.
-- **[Core Concepts](Core-Concepts)** — prediction inversion, the dual zones, the four closed
-  reference spaces, the agent contract, the spec lifecycle.
-- **[Language Guide](Language-Guide)** — a guided tour of `.feat` by example; the full normative
-  reference lives in-repo at `docs/grammar-reference.md`.
-- **[CLI Reference](CLI-Reference)** — every command, flag, exit code, and output shape.
-- **[Architecture](Architecture)** — packages, the compile pipeline, the runtime, adapters, and
-  the determinism invariants.
-- **[Status and Roadmap](Status-and-Roadmap)** — what is built, what is deferred, and what
-  ships next.
+## Guides
 
-## The elevator version
+- [Core Concepts](Core-Concepts): specs, prediction inversion, contracts, tiers and adapters.
+- [Architecture](Architecture): the packages, their dependency law and the compile pipeline.
+- [Testing Mechanics](Testing-Mechanics): how generated suites run, evidence, the local gate and CI.
 
-Every spec-to-test approach has a translation layer where drift and interpretation creep in —
-step definitions, manual test authoring, or a model guessing what your requirements meant.
-Feature removes the layer: predictions are quantified measurement contracts, the compiler is
-deterministic (same spec = same tests, byte for byte), and `feat verify` makes drift a build
-failure. This repository builds Feature with Feature: its components are specified in `.feat`,
-their suites are generated, and its CI chain is `feat verify && feat run`.
+## Reference
+
+- [Grammar Reference](Grammar-Reference): the `.feat` v1 language, the source of truth.
+- [Evidence Bundle](Evidence-Bundle): what `feat report --evidence` writes.
+- [ADR Index](ADR-Index): the design decisions behind the language and toolchain.
+
+## Packages
+
+Every package has a page, generated from its README: the toolchain (`@mmmnt/feature` and
+`@mmmnt/feat-*`), the adapters, the [VS Code Extension](VS-Code-Extension) and the
+[PR Report Action](PR-Report-Action). See the sidebar.
+
+## About these pages
+
+Pages that start with "This page is generated from …" are mirrored from the repository on every
+push to `main`; edit the file they name, not the page. Home, the sidebar and the three guides are
+written here.
+
+Every package is BSD-3-Clause and released together at one version. Feature follows
+[Moment](https://moment.mmmnt.ai), where domain models and their flows are designed and validated.

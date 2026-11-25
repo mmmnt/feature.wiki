@@ -1,200 +1,283 @@
 # Architecture
 
-How the toolchain is put together: the pipeline, the packages, the runtime, the adapter
-contracts, and the rules that keep all of it deterministic.
+How the toolchain is put together: the packages and the rule that orders them, the pipeline from
+`.feat` to a passing suite, the adapter interface, and the Feat Host Protocol. Each package's page
+has its full API; this page is the map.
 
 ---
 
-## 1. The pipeline
+## 1. Packages
 
-```
-.feat  +  .contract.json  +  feat.config.json
-   │
-   ├─ 1. parse    text → BuiltSpec IR
-   │              statement scanner (bracket-balanced logical lines, string-aware),
-   │              matcher grammar, IR construction, the four closed-space validations,
-   │              12 coded errors with line + hint
-   │
-   ├─ 2. resolve  (CLI-mediated, before derive)
-   │              contract registries loaded, $ref chains resolved, golden fixtures and
-   │              seed fixtures read — all I/O happens HERE so the next stages stay pure
-   │
-   ├─ 3. derive   IR + config → TestTopology
-   │              scenario → test case; outline rows expand (placeholders substituted in
-   │              payloads, value blocks, rejection IDs, matching-arguments); ordering
-   │              resolved from consistency or override; query predictions synthesize
-   │              implicit zero-assertions; anchors assigned
-   │
-   ├─ 4. emit     TestTopology + resolved schemas/goldens → a complete test file
-   │              deterministic header (source ref, language + emitter versions, inputs
-   │              sha256 — no timestamps), inlined schemas/goldens/seeds, cases as data,
-   │              location-independent config resolution
-   │
-   ├─ 5. verify   regenerate in memory, byte-compare against committed files
-   │
-   └─ 6. run      vitest subprocess over the generated suites; adapters do the capturing;
-                  JUnit XML out
-```
+All packages are published to npm under `@mmmnt`, licensed BSD-3-Clause, and released together at
+one version.
 
-Stages 1, 3, and 4 are **pure functions** — no filesystem, no clock, no randomness. That is not
-a style preference; it is what makes the determinism guarantees testable and `feat verify`
-possible.
-
-## 2. Packages and the dependency law
-
-| Package | Responsibility | Depends on |
+| Package | Responsibility | Depends on (`@mmmnt`) |
 | --- | --- | --- |
-| `@mmmnt/feat-types` | The shared contracts — types only, zero runtime code. Mirrors the JSON Schemas in `schemas/`, which are the language-neutral source of truth (any future implementation binds to the schemas, not to TypeScript). | — |
-| `@mmmnt/feat-core` | The parser (stage 1). | types, runtime |
-| `@mmmnt/feat-derive` | Stage 3. Pure. | types |
-| `@mmmnt/feat-emit-ts` | Stage 4. Pure. Owns **no** runtime code — it generates imports of the runtime, never behavior of its own. | types, derive |
-| `@mmmnt/feat-runtime` | Everything a generated test needs at execution time: config loading, adapter loading, the capture harness, the prediction matcher. Deliberately light — it rides in every consumer's test process. | types |
-| `@mmmnt/feat-runner` | A thin `vitest run` subprocess orchestrator: file selection, reporter wiring, exit-code passthrough. Nothing more — generated tests own their lifecycle. | types |
-| `@mmmnt/feature` | The `feat` CLI. Orchestrates and delegates; owns no pipeline logic. | all of the above |
-| `@mmmnt/feat-adapter-*` | Adapters (`handler`, `http`, `fs`, …). Leaves. | types |
+| [@mmmnt/feat-types](@mmmnt-feat-types) | Types for the IR, the config, reports and the adapter interfaces. Mirrors the JSON Schemas in [`schemas/`](https://github.com/mmmnt/feature/tree/main/schemas). No dependencies. | none |
+| [@mmmnt/feat-runtime](@mmmnt-feat-runtime) | What a generated test imports: `loadConfig`, adapter loading, the harness (`createHarness`, `runCase`) and the prediction matcher. Its other dependencies are Ajv and `ajv-formats`. | types |
+| [@mmmnt/feat-core](@mmmnt-feat-core) | The parser: a hand-written recursive-descent parser from `.feat` text to the BuiltSpec IR, with the closed reference spaces checked. Uses the runtime's `loadConfig` so an overlay config resolves exactly as in the CLI. | types, runtime |
+| [@mmmnt/feat-derive](@mmmnt-feat-derive) | BuiltSpec IR and config to a `TestTopology`: one case per scenario and per outline row, placeholders substituted, query implicit-zero, anchors. Pure. | types |
+| [@mmmnt/feat-emit-ts](@mmmnt-feat-emit-ts) | `TestTopology` plus resolved schemas and goldens to the text of one Vitest file. Pure. Also exports `timingEnvelope`. | types, derive |
+| [@mmmnt/feat-runner](@mmmnt-feat-runner) | Runs generated files with the project's own Vitest: the parallel and serial passes, JUnit merge, configuration-error detection. `vitest` is a peer. | types |
+| [@mmmnt/feat-analyze](@mmmnt-feat-analyze) | Pure lint, audit (B1 to B3) and formatting over specs. | types |
+| [@mmmnt/feature](@mmmnt-feature) | The `feat` CLI. Owns the commands, schema resolution, evidence and exit codes, and delegates the rest. | types, runtime, core, derive, emit-ts, runner, analyze |
+| [@mmmnt/feat-grammar](@mmmnt-feat-grammar) | The TextMate grammar for `.feat`, used by the [VS Code Extension](VS-Code-Extension). | none |
+| [@mmmnt/feat-adapter-kit](@mmmnt-feat-adapter-kit) | Conformance suites for adapter authors. | types |
+| [@mmmnt/feat-cdk](@mmmnt-feat-cdk) | A response adapter that derives a deployment from a CDK cloud assembly. | types |
 
-The law: **`types ← runtime ← { core, generated tests }`**; derive and emit are pure; adapters
-are leaves and never import pipeline packages; the CLI sits on top. The graph is a DAG — no
-cycles, enforced by construction.
+Adapters live under [`adapters/`](https://github.com/mmmnt/feature/tree/main/adapters); see
+section 5 and the sidebar.
 
-## 3. Anatomy of a generated test file
+### The dependency law
+
+**`types ← runtime ← { core, generated tests }`.** `derive` and `emit-ts` are pure: no filesystem, no
+clock, no randomness, no environment. `analyze` is pure too. Adapters are leaves: each exports
+`createAdapter(config)`, depends on `@mmmnt/feat-types`, and never imports a pipeline package. A few
+product adapters build on shared adapter libraries (`@mmmnt/feat-adapter-stdio-jsonrpc` for seed
+transforms, `@mmmnt/feat-fault-proxy` for transport faults), which are themselves leaves. The CLI
+sits on top and is the only package that depends on everything.
+
+The runtime is the only Feature code in a consumer's test process, which is why it stays small. The
+runtime never imports an adapter package; it loads adapters by specifier at run time.
+
+## 2. The pipeline
+
+```
+.feat + .contract.json + feat.config.json
+   │
+   ├─ parse    feat-core       text → BuiltSpec IR; closed spaces checked; coded errors with line and hint
+   │
+   ├─ resolve  feature (CLI)   config loaded (overlay merged); contract schemas resolved by the schema
+   │                           adapter; golden and seed fixtures read and checked. All I/O happens here.
+   │
+   ├─ derive   feat-derive     IR + config → TestTopology
+   │
+   ├─ emit     feat-emit-ts    TestTopology + schemas + goldens → one Vitest file (text)
+   │
+   │           feat generate writes the files; feat verify byte-compares them with the committed ones
+   │
+   └─ run      feat-runner     the project's vitest over the generated files
+                 └─ feat-runtime harness in each file → adapters → the system under test
+```
+
+`feat generate` writes nothing unless every spec succeeds. `feat run` regenerates in memory only to
+learn each file's path and the faults it arms; it runs the committed files and does not compare them,
+so CI runs `feat verify` first.
+
+### Determinism
+
+The same spec, contract and closed spaces give the same bytes. The generated header carries no
+timestamp:
 
 ```ts
 // AUTO-GENERATED by feat emit — do not edit manually
 // Source: specs/create-user.feat (SPEC-USR-001)
-// Language: feat 1.0 · Emitter: @mmmnt/feat-emit-ts@x.y.z
-// Inputs-hash: sha256:…
+// Language: feat 1.0 · Emitter: @mmmnt/feat-emit-ts@<version>
+// Inputs-hash: sha256:<64 hex digits>
+```
 
+The `Inputs-hash` is the SHA-256 of the spec text, the contract text and a config slice: `featVersion`
+and the sorted names of the services, commands and actors. Adapters, consistency, timeouts and options
+are not in it, so changing a binding regenerates nothing. The emitter version is in the header, not
+the hash; upgrading the emitter still changes the bytes, and `feat verify` asks for a regenerate.
+
+### Anatomy of a generated file
+
+```ts
 import { describe, it, beforeAll, afterAll } from "vitest";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHarness, type Harness, type HarnessCase, type InlineData } from "@mmmnt/feat-runtime";
 
-const CONFIG_PATH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../feat.config.json");
-const INLINE: InlineData = { schemas: { /* resolved, inlined */ }, goldens: { /* inlined */ } };
-const CASES: HarnessCase[] = [ /* every scenario/row as data, with anchors */ ];
+const CONFIG_PATH = process.env.FEAT_CONFIG
+  ? path.resolve(process.env.FEAT_CONFIG)
+  : path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../feat.config.json");
+const SPEC_PATH = "specs/create-user.feat";
+const INLINE: InlineData = { schemas: { /* … */ }, goldens: { /* … */ } };
+const CASES: HarnessCase[] = [ /* one entry per scenario or outline row */ ];
 
 describe("SPEC-USR-001: CreateUser", () => {
   let h: Harness;
-  beforeAll(async () => { h = await createHarness({ configPath: CONFIG_PATH }); });
-  afterAll(async () => { await h.teardown(); });
-  for (const c of CASES) it(c.name, async () => { await h.runCase(c, INLINE); });
+  beforeAll(async () => {
+    h = await createHarness({ configPath: CONFIG_PATH, specPath: SPEC_PATH, cases: CASES });
+  });
+  afterAll(async () => {
+    await h?.teardown();
+  });
+  for (const c of CASES) {
+    it(c.name, async () => {
+      await h.runCase(c, INLINE);
+    });
+  }
 });
 ```
 
-Properties worth noting:
+- `FEAT_CONFIG` names the active tier's config; without it the file falls back to the base config,
+  resolved relative to itself. One file serves every tier (ADR-0024).
+- `SPEC_PATH` is the input of the file's namespace (below).
+- Cases are data. The file holds no per-scenario logic, carries no timeouts (`feat run` computes them
+  from the active config), and reads no schema or fixture at run time.
 
-- **Self-contained** — schemas, goldens, and seed data are inlined; the only import besides the
-  test framework is the runtime. No compile-time machinery exists at run time.
-- **Location-independent** — the config resolves relative to *the file itself*; the process runs
-  from the project root (the canonical cwd for paths inside spec payloads).
-- **Cases are data.** The file contains no per-scenario logic to review — reviewers read the
-  spec; the file exists so CI can hold the implementation to it.
+## 3. The runtime harness
 
-## 4. The runtime harness
+`createHarness` runs once per file. It loads the config through `loadConfig` (Ajv validation, overlay
+merge), refuses a `namespace` key written in the config, derives the file's namespace, and creates
+every adapter with `createAdapter({ ...config, projectRoot, namespace })`. A specifier starting with
+`.` or `/` resolves against the config's directory; any other resolves from the project's own
+`package.json`, never from the toolchain's `node_modules`.
 
-`createHarness` executes once per test file (`beforeAll`) and:
+`runCase` runs one case in a fixed order: preflight refusals, variables, `reset()` on every service,
+`setClock` and `setSeed`, the given's seeds and executes in written order, fault arming,
+`startCapture`, the trigger, the convergence wait, `stopCapture`, the fault-consumption check, then
+the diff of the response, every `has` and every `contains`. All violations of a case are collected
+into one `PredictionViolation`. A case that asks for something its adapters cannot serve is refused
+before any effect with a `HarnessConfigurationError` whose message starts
+`Configuration error (exit 2): [CODE]`, for example `CLOCK_UNSUPPORTED`, `MODE_UNSUPPORTED` or
+`FAULT_UNSUPPORTED`. The full list is on [@mmmnt/feat-runtime](@mmmnt-feat-runtime).
 
-1. Loads and validates `feat.config.json` (Ajv against the published config schema).
-2. Resolves and instantiates every configured adapter by **dynamic import** of the module
-   specifier — npm package or local path — anchored at the **project root** (the config's
-   directory). A module that can't load or lacks `createAdapter` is a configuration error
-   surfaced before any test runs.
+**Namespaces.** Each spec file gets one namespace, `s` plus the first 12 hex characters of the
+SHA-256 of its path relative to the config directory. Adapters receive it in `createAdapter`, the
+process gets `FEAT_NAMESPACE`, and an adapter that reports a different one fails
+`NAMESPACE_NOT_HONOURED`. Two files that derive one namespace stop the run before any file starts
+(`NAMESPACE_COLLISION`). Namespaces isolate data, so files run in parallel; a fault that takes a
+shared product away (`BrokerLoss`) runs in the runner's serial pass.
 
-`runCase` then executes the choreography per test: reset → preconditions (`execute` via the
-response adapter, `seed` via the service adapter — before capture) → capture window → stimulus →
-one shared eventual-consistency wait → capture sweep → prediction diff. Failures throw with the
-full violation list, each line anchored to its spec coordinates.
+**Parallelism.** Adapter instances belong to one file, and one harness runs one case at a time, so
+Vitest's cross-file parallelism is safe and there is no global state.
 
-**Parallelism model**: adapter instances are per test file, so the runner's cross-file
-parallelism is safe by construction; within a file, tests run sequentially against that file's
-adapters; per-test resets give each test a fresh namespace. There are no global singletons.
+## 4. The runner
 
-## 5. Adapter contracts
+`feat run` hands the selected files to `runTests` from [@mmmnt/feat-runner](@mmmnt-feat-runner). The
+runner resolves `vitest` from the project root upward and runs its `bin` with the current Node; it
+never calls `npx` and never fetches one (`VITEST_NOT_INSTALLED`, exit 2, ADR-0026). It writes a Vitest
+config that extends the project's own, forces `include` to exactly the generated files and sets
+`passWithNoTests: false`. Files that arm an exclusive fault run afterwards in a serial pass with
+`FEAT_SERIAL=1`, and the two JUnit reports are merged. A reporter detects
+`Configuration error (exit 2):` in any error, including a failed `beforeAll`, so `feat run` can exit 2
+instead of 1.
 
-An adapter is a plain module exporting one function:
+## 5. The adapter interface
+
+An adapter is a module that exports one function, as a named export or on its default export:
 
 ```ts
-export function createAdapter(config: Record<string, unknown>): Adapter
+export function createAdapter(config: Record<string, unknown>): FeatResponseAdapter | FeatServiceAdapter;
 ```
 
-`config` is the adapter's own block from `feat.config.json` (plus `projectRoot`). Three kinds:
+A service adapter receives `{ key, ...serviceConfig, projectRoot, namespace? }`; the response adapter
+receives `{ ...responseConfig, projectRoot, namespace? }`. The interfaces are in
+[`packages/feat-types/src/index.ts`](https://github.com/mmmnt/feature/blob/main/packages/feat-types/src/index.ts).
 
-### Response adapters — invoke the system under test
+### Response adapters
 
 ```ts
 interface FeatResponseAdapter {
-  setup(invokeConfig): Promise<void>;
+  setup(invokeConfig: Record<string, unknown>, context?: { commands?: string[] }): Promise<void>;
   teardown(): Promise<void>;
-  invoke(command, payload, actor?): Promise<{ status: number | string; body: object | null }>;
+  invoke(command: string, input: Record<string, unknown>, actor?: string): Promise<CapturedResponse>;
+  setClock?(clock: string | null): Promise<void>;   // ADR-0023
+  setSeed?(seed: number | null): Promise<void>;     // ADR-0029
+  deliver?(event: string, payload: Record<string, unknown>): Promise<CapturedResponse | void>; // ADR-0036/0037
+  reportedNamespace?(): string | undefined | Promise<string | undefined>;
 }
 ```
 
-`invoke` resolves the command through `response.commands` (its route shape is adapter-specific),
-applies the actor's auth material from the registry (`anonymous` = none), and captures the
-response. First-party: `handler` (direct function call — routes are `{ module, export }`),
-`http` (routes are `{ method, path }` with `{param}` substitution against `invoke.baseUrl`).
+`invoke` resolves the command through `response.commands`, whose route shape is the adapter's:
+`{ module, export }` for `handler`, `{ method, path }` for `http`. `setup` gets `response.invoke` and
+the commands the file invokes. First-party: [handler](@mmmnt-feat-adapter-handler),
+[http](@mmmnt-feat-adapter-http), [playwright](@mmmnt-feat-adapter-playwright),
+[stdio-jsonrpc](@mmmnt-feat-adapter-stdio-jsonrpc), [feat-cdk](@mmmnt-feat-cdk).
 
-### Service adapters — capture observable effects
+### Service adapters
 
 ```ts
 interface FeatServiceAdapter {
-  setup(): Promise<void>;            // provision (containers, connections)
+  setup(): Promise<void>;
   teardown(): Promise<void>;
-  reset(): Promise<void>;            // per-test isolation (fresh namespace)
-  startCapture(): Promise<void>;
-  stopCapture(): Promise<CapturedRecord[]>;   // { type, key?, payload, timestamp }
-  read(query): Promise<unknown>;     // resulting state, for `contains`
-  seed?(records): Promise<void>;     // optional: direct state injection for `seed`
+  reset(): Promise<void>;                              // per-case isolation; disarms every fault
+  startCapture(context?: { specType?: string }): Promise<void>;
+  stopCapture(): Promise<CapturedRecord[]>;            // { type, key?, payload, timestamp, metadata? }
+  read(query: ReadQuery): Promise<unknown | null>;     // state for `contains`; query.expect is a hint
+  seed?(records: SeedRecord[]): Promise<void>;
+  deliver?(event: string, payload: Record<string, unknown>): Promise<void>;
+  observes?: { diff: "native" | "snapshot"; state: boolean };
+  faults?: FaultCatalog;                               // operation → fault → accepted counts
+  acceptsFaultDetail?: boolean;
+  fault?(arm: FaultArm): Promise<void>;
+  firedFaults?(): Promise<FaultFiring[]>;
+  setClock?(clock: string | null): Promise<void>;
+  setSeed?(seed: number | null): Promise<void>;
+  peekCapture?(): Promise<CapturedRecord[]>;           // non-destructive, lets the wait end early
+  settle?(): Promise<boolean>;                         // true only when capture has provably caught up
+  reportedNamespace?(): string | undefined | Promise<string | undefined>;
 }
 ```
 
-The capture window is the contract: everything the service observes between `startCapture` and
-`stopCapture` comes back as records; the matcher diffs them against the prediction. A spec that
-Two optional methods extend the contract:
+ADR-0023 made every new member optional, so an adapter that declares nothing still works:
 
-- `deliver(event, payload)` — accept an event as a scenario *stimulus* (projection/policy/saga
-  triggers, ADR-0011). Delivered stimuli are excluded from capture; only the effects the system
-  produces in response are captured. Routing a `deliver` at an adapter without this method is a
-  configuration error.
-- `read(query)` — return current state as a record array; `contains` assertions diff predicted
-  records against it with subset semantics (extra state is not a violation — exclusivity claims
-  belong to `has`).
+- **Observation modes.** `has` is the diff mode (`stopCapture`) and is never optional. `contains` is
+  the state mode (`read`). An adapter declares `observes`; none declared means
+  `{ diff: "native", state: true }`. A `contains` on a service that does not serve state is
+  `MODE_UNSUPPORTED`. `snapshot` diff (two reads compared) cannot see a write undone inside the window,
+  and the evidence bundle records which mode each binding used.
+- **The clock.** `setClock` is delivered on every case after the resets, with an ISO-8601 instant or
+  `null`. A case with `clock at` against a response adapter without it is `CLOCK_UNSUPPORTED`. The
+  handler adapter passes `{ clock: { now, iso, frozen } }` as the handler's third argument rather than
+  patching `Date`.
+- **Faults.** An adapter offers a catalog and implements `fault(arm)`; the harness arms after seeds
+  and executes and before the capture window, in written order. An arm outside the catalog, or with a
+  count it does not declare, is `FAULT_UNSUPPORTED`. With `firedFaults`, an unconsumed arm is
+  `FAULT_NOT_CONSUMED`. Transport faults use the pseudo-operation `Connection`, are `until reset` only,
+  and are implemented through [@mmmnt/feat-fault-proxy](@mmmnt-feat-fault-proxy) (Toxiproxy).
+- **Convergence.** For eventual services the harness ends the wait on proof (`settle` true for every
+  one), on arrival (`peekCapture` shows every predicted record and the capture is quiet), or at the
+  largest `convergenceTimeout`.
 
-`seed`s a service whose adapter lacks `seed()` is a configuration error. First-party service adapters: `fs` (directory-tree capture), `memory` (in-memory event bus for deliver-triggered specs), `stripe` (the Stripe Events API as a capture window). First-party response adapters: `handler` (in-process functions), `http` (routed requests), `playwright` (a command is a real browser journey). `fs`
-(filesystem writes/deletes within a scoped directory).
+ADR-0024 binds adapters per tier: the overlay config swaps the adapter behind a service key without
+changing the spec or its generated file. [@mmmnt/feat-adapter-kit](@mmmnt-feat-adapter-kit) holds
+conformance suites an adapter can run against itself.
 
-### Schema adapters — compile-time only
+### Schema adapters
 
-Resolve schema references and normalize to JSON Schema. They never appear at run time: emit
-inlines everything. First-party: `@mmmnt/feat-schema-json`.
+`schemas.adapter` names a module used by the CLI at generate time to resolve and validate contract
+schemas (`resolve`, `resolveInline?`, `validate`). It never runs inside a generated test: the emitter
+inlines the resolved schemas. First-party: [@mmmnt/feat-schema-json](@mmmnt-feat-schema-json).
 
-## 6. The runner and reporting
+## 6. The Feat Host Protocol
 
-`feat run` spawns `vitest run <generated files>` from the project root — the runner adds file
-selection, `--coverage` passthrough, JUnit reporter wiring (`report.junitOutput`), and exit-code
-passthrough, and deliberately nothing else. Because generated files are standard Vitest suites,
-everything in the Vitest ecosystem (IDE integrations, watch mode, coverage providers, custom
-reporters) works on them unchanged. `feat report` reads the JUnit output back: per-suite
-summaries, exit 1 on any failure, `--junit` prints the XML path for CI ingestion.
+[@mmmnt/feat-adapter-stdio-jsonrpc](@mmmnt-feat-adapter-stdio-jsonrpc) lets a product in any language
+be verified without porting an adapter. You write a spec host, a program that drives the product, and
+the adapter speaks the Feat Host Protocol (version 2) to it: JSON-RPC 2.0, one JSON object per line,
+over the host's stdin and stdout. The same package serves as the response adapter and as any number
+of service adapters.
 
-## 7. Determinism, enforced
+- **One host per spec file.** The first role of the file to set up spawns the host; later roles join
+  it with their own `setup`. The last role out closes stdin and kills the host after a grace period.
+  Calls are queued, so the host sees one request at a time and can be single-threaded.
+- **Methods.** `setup`, `teardown`, `reset`, `setClock`, `setSeed`, `invoke`, `seed`, `transformSeed`,
+  `startCapture`, `peekCapture`, `stopCapture`, `settle`, `read`, `deliver`, `fault`. They map
+  one-to-one onto the adapter interface above; `setSeed` and `transformSeed` are optional.
+- **Handshake.** `setup` sends `{ protocol: 2, services, namespace }` and the host must echo
+  `{ protocol, namespace }`. A different version is `PROTOCOL_MISMATCH`; a different namespace is
+  `NAMESPACE_NOT_HONOURED`, both before any case runs.
+- **Closed shapes.** Every request and result is validated in both directions against
+  [`schemas/feat-host-protocol.schema.json`](https://github.com/mmmnt/feature/blob/main/schemas/feat-host-protocol.schema.json).
+  A bad answer, a stray stdout line or a wrong `id` is `PROTOCOL_VIOLATION`; a JSON-RPC `error` is
+  relayed as `HOST_ERROR`.
+- **Faults.** A harness arm becomes `{ service, kind: "<Operation>.<Fault>", times? | untilReset?,
+  detail? }`, offered from the catalog in `options.faults`.
 
-| Invariant | Statement | Enforced by |
-| --- | --- | --- |
-| Parse determinism | same spec + config → identical IR | property test: every corpus exemplar parsed repeatedly, byte-compared |
-| Derivation determinism | same IR + config → identical topology | derive is pure |
-| Emission determinism | same inputs → byte-identical file | no timestamps; inputs hash; `feat verify` in CI |
-| Prediction completeness | every configured service in every prediction | parse-time error |
-| Closed reference spaces | no undeclared identifiers | parse-time errors with hints |
-| Config immutability | config loaded once per run | harness |
+The adapter's page has a complete host in Node and in Python. Feature's own Kurrent, Neo4j, Redis and
+DynamoDB adapters use the package for `transformSeed` (ADR-0035).
 
-## 8. The corpus as conformance suite
+## 7. Decisions
 
-`corpus/` holds nine exemplars spanning the whole language — commands, CRUD, seeds (inline +
-fixture), ordering overrides, error predictions, a projection (`deliver` + `contains`), a query,
-an outline/actors/clock exemplar, and a true multi-deliver saga. Each pairs with its expected IR
-(`.ir.json`), validated against `schemas/builtspec.schema.json`. The parser's own spec asserts
-every pairing as a golden fixture, which makes the corpus the language's executable conformance
-suite: any alternative parser — including a future LSP-oriented grammar — must round-trip the
-same nine files to the same nine documents, byte for byte.
+The design decisions are on the [ADR Index](ADR-Index). The ones this page leans on:
+[ADR-0023](https://github.com/mmmnt/feature/blob/main/docs/adr/ADR-0023-adapter-interface-v2.md)
+(adapter interface v2),
+[ADR-0024](https://github.com/mmmnt/feature/blob/main/docs/adr/ADR-0024-tier-bindings.md)
+(tier bindings),
+[ADR-0026](https://github.com/mmmnt/feature/blob/main/docs/adr/ADR-0026-local-vitest.md)
+(the project's own vitest) and
+[ADR-0029](https://github.com/mmmnt/feature/blob/main/docs/adr/ADR-0029-seeded-randomness.md)
+(seeded randomness).
