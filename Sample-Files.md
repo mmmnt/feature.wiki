@@ -1,6 +1,6 @@
 # Sample Files
 
-Two sets of `.feat` files, with what the 0.18.0 CLI makes of them:
+Two sets of `.feat` files, with what the 0.18.1 CLI makes of them:
 
 - **The starter project**: the spec, contract and config `feat init` writes. One command, two scenarios.
 - **The corpus**: the exemplars in [`corpus/`](https://github.com/mmmnt/feature/tree/main/corpus), each a part of the language shown by example.

@@ -8,38 +8,38 @@ All packages are licensed BSD-3-Clause and need Node.js 22 or newer. Adapters ar
 
 | Package | Version | Page | Role |
 | --- | --- | --- | --- |
-| `@mmmnt/feature` | 0.18.0 | [[@mmmnt/feature\|@mmmnt-feature]] | The `feat` CLI: the commands, schema resolution, evidence and exit codes |
-| `@mmmnt/feat-core` | 0.18.0 | [[@mmmnt/feat-core\|@mmmnt-feat-core]] | Recursive-descent parser to the BuiltSpec IR, closed-reference validation |
-| `@mmmnt/feat-types` | 0.18.0 | [[@mmmnt/feat-types\|@mmmnt-feat-types]] | TypeScript types for the IR, config, reports and adapter interfaces, mirroring `schemas/`; no dependencies |
-| `@mmmnt/feat-derive` | 0.18.0 | [[@mmmnt/feat-derive\|@mmmnt-feat-derive]] | BuiltSpec IR and config to a test topology; pure |
-| `@mmmnt/feat-emit-ts` | 0.18.0 | [[@mmmnt/feat-emit-ts\|@mmmnt-feat-emit-ts]] | Test topology to a complete, deterministic Vitest file; pure |
-| `@mmmnt/feat-runtime` | 0.18.0 | [[@mmmnt/feat-runtime\|@mmmnt-feat-runtime]] | What generated tests import: config and adapter loading, the harness, the prediction matcher |
-| `@mmmnt/feat-runner` | 0.18.0 | [[@mmmnt/feat-runner\|@mmmnt-feat-runner]] | Runs the project's Vitest as a subprocess: spec filtering, the serial pass, exit codes, JUnit |
-| `@mmmnt/feat-analyze` | 0.18.0 | [[@mmmnt/feat-analyze\|@mmmnt-feat-analyze]] | Lint, audit (B1 to B3) and formatting for specs; pure |
-| `@mmmnt/feat-grammar` | 0.18.0 | [[@mmmnt/feat-grammar\|@mmmnt-feat-grammar]] | The TextMate grammar for `.feat`, for editors, Shiki and other highlighters |
-| `@mmmnt/feat-adapter-kit` | 0.18.0 | [[@mmmnt/feat-adapter-kit\|@mmmnt-feat-adapter-kit]] | Conformance suites for adapter authors |
-| `@mmmnt/feat-cdk` | 0.18.0 | [[@mmmnt/feat-cdk\|@mmmnt-feat-cdk]] | A response adapter that derives a deployment (resources, SSM contract, dependency closure) from a CDK cloud assembly |
+| `@mmmnt/feature` | 0.18.1 | [[@mmmnt/feature\|@mmmnt-feature]] | The `feat` CLI: the commands, schema resolution, evidence and exit codes |
+| `@mmmnt/feat-core` | 0.18.1 | [[@mmmnt/feat-core\|@mmmnt-feat-core]] | Recursive-descent parser to the BuiltSpec IR, closed-reference validation |
+| `@mmmnt/feat-types` | 0.18.1 | [[@mmmnt/feat-types\|@mmmnt-feat-types]] | TypeScript types for the IR, config, reports and adapter interfaces, mirroring `schemas/`; no dependencies |
+| `@mmmnt/feat-derive` | 0.18.1 | [[@mmmnt/feat-derive\|@mmmnt-feat-derive]] | BuiltSpec IR and config to a test topology; pure |
+| `@mmmnt/feat-emit-ts` | 0.18.1 | [[@mmmnt/feat-emit-ts\|@mmmnt-feat-emit-ts]] | Test topology to a complete, deterministic Vitest file; pure |
+| `@mmmnt/feat-runtime` | 0.18.1 | [[@mmmnt/feat-runtime\|@mmmnt-feat-runtime]] | What generated tests import: config and adapter loading, the harness, the prediction matcher |
+| `@mmmnt/feat-runner` | 0.18.1 | [[@mmmnt/feat-runner\|@mmmnt-feat-runner]] | Runs the project's Vitest as a subprocess: spec filtering, the serial pass, exit codes, JUnit |
+| `@mmmnt/feat-analyze` | 0.18.1 | [[@mmmnt/feat-analyze\|@mmmnt-feat-analyze]] | Lint, audit (B1 to B3) and formatting for specs; pure |
+| `@mmmnt/feat-grammar` | 0.18.1 | [[@mmmnt/feat-grammar\|@mmmnt-feat-grammar]] | The TextMate grammar for `.feat`, for editors, Shiki and other highlighters |
+| `@mmmnt/feat-adapter-kit` | 0.18.1 | [[@mmmnt/feat-adapter-kit\|@mmmnt-feat-adapter-kit]] | Conformance suites for adapter authors |
+| `@mmmnt/feat-cdk` | 0.18.1 | [[@mmmnt/feat-cdk\|@mmmnt-feat-cdk]] | A response adapter that derives a deployment (resources, SSM contract, dependency closure) from a CDK cloud assembly |
 
 ## Adapters
 
 | Package | Version | Page | Role | What it does |
 | --- | --- | --- | --- | --- |
-| `@mmmnt/feat-adapter-handler` | 0.18.0 | [[handler\|@mmmnt-feat-adapter-handler]] | response | Invokes a module's exported function in process |
-| `@mmmnt/feat-adapter-http` | 0.18.0 | [[http\|@mmmnt-feat-adapter-http]] | response | Invokes HTTP routes; actor headers from the actor registry |
-| `@mmmnt/feat-adapter-playwright` | 0.18.0 | [[playwright\|@mmmnt-feat-adapter-playwright]] | response | A command is a real browser journey |
-| `@mmmnt/feat-adapter-stdio-jsonrpc` | 0.18.0 | [[stdio-jsonrpc\|@mmmnt-feat-adapter-stdio-jsonrpc]] | response, service | The Feat Host Protocol: JSON-RPC 2.0 on a spec host's stdio |
-| `@mmmnt/feat-schema-json` | 0.18.0 | [[schema-json\|@mmmnt-feat-schema-json]] | schema | JSON Schema resolution and validation at generate time |
-| `@mmmnt/feat-adapter-fs` | 0.18.0 | [[fs\|@mmmnt-feat-adapter-fs]] | service | Files written during the capture window |
-| `@mmmnt/feat-adapter-memory` | 0.18.0 | [[memory\|@mmmnt-feat-adapter-memory]] | service | In-memory events for deliver-triggered specs, no infrastructure |
-| `@mmmnt/feat-adapter-model` | 0.18.0 | [[model\|@mmmnt-feat-adapter-model]] | service | A recorded judge: seeded answers and captured asks in a JSON Lines file; never calls a model |
-| `@mmmnt/feat-adapter-dynamodb` | 0.18.0 | [[dynamodb\|@mmmnt-feat-adapter-dynamodb]] | service | DynamoDB writes captured through DynamoDB Streams |
-| `@mmmnt/feat-adapter-kafka` | 0.18.0 | [[kafka\|@mmmnt-feat-adapter-kafka]] | service | Namespaced Kafka topics read at the last stable offset |
-| `@mmmnt/feat-adapter-kms` | 0.18.0 | [[kms\|@mmmnt-feat-adapter-kms]] | service | A snapshot diff of KMS key state |
-| `@mmmnt/feat-adapter-kurrent` | 0.18.0 | [[kurrent\|@mmmnt-feat-adapter-kurrent]] | service | KurrentDB's `$all` log as the capture window, with a fence-marker settle |
-| `@mmmnt/feat-adapter-neo4j` | 0.18.0 | [[neo4j\|@mmmnt-feat-adapter-neo4j]] | service | A snapshot diff of the namespace's graph, node and relationship seeds |
-| `@mmmnt/feat-adapter-redis` | 0.18.0 | [[redis\|@mmmnt-feat-adapter-redis]] | service | A snapshot diff of the namespace's keys |
-| `@mmmnt/feat-adapter-stripe` | 0.18.0 | [[stripe\|@mmmnt-feat-adapter-stripe]] | service | The Stripe Events API as the capture window |
-| `@mmmnt/feat-fault-proxy` | 0.18.0 | [[fault-proxy\|@mmmnt-feat-fault-proxy]] | library | Transport faults (timeout, reset, partition, broker loss) through Toxiproxy, for the product adapters |
+| `@mmmnt/feat-adapter-handler` | 0.18.1 | [[handler\|@mmmnt-feat-adapter-handler]] | response | Invokes a module's exported function in process |
+| `@mmmnt/feat-adapter-http` | 0.18.1 | [[http\|@mmmnt-feat-adapter-http]] | response | Invokes HTTP routes; actor headers from the actor registry |
+| `@mmmnt/feat-adapter-playwright` | 0.18.1 | [[playwright\|@mmmnt-feat-adapter-playwright]] | response | A command is a real browser journey |
+| `@mmmnt/feat-adapter-stdio-jsonrpc` | 0.18.1 | [[stdio-jsonrpc\|@mmmnt-feat-adapter-stdio-jsonrpc]] | response, service | The Feat Host Protocol: JSON-RPC 2.0 on a spec host's stdio |
+| `@mmmnt/feat-schema-json` | 0.18.1 | [[schema-json\|@mmmnt-feat-schema-json]] | schema | JSON Schema resolution and validation at generate time |
+| `@mmmnt/feat-adapter-fs` | 0.18.1 | [[fs\|@mmmnt-feat-adapter-fs]] | service | Files written during the capture window |
+| `@mmmnt/feat-adapter-memory` | 0.18.1 | [[memory\|@mmmnt-feat-adapter-memory]] | service | In-memory events for deliver-triggered specs, no infrastructure |
+| `@mmmnt/feat-adapter-model` | 0.18.1 | [[model\|@mmmnt-feat-adapter-model]] | service | A recorded judge: seeded answers and captured asks in a JSON Lines file; never calls a model |
+| `@mmmnt/feat-adapter-dynamodb` | 0.18.1 | [[dynamodb\|@mmmnt-feat-adapter-dynamodb]] | service | DynamoDB writes captured through DynamoDB Streams |
+| `@mmmnt/feat-adapter-kafka` | 0.18.1 | [[kafka\|@mmmnt-feat-adapter-kafka]] | service | Namespaced Kafka topics read at the last stable offset |
+| `@mmmnt/feat-adapter-kms` | 0.18.1 | [[kms\|@mmmnt-feat-adapter-kms]] | service | A snapshot diff of KMS key state |
+| `@mmmnt/feat-adapter-kurrent` | 0.18.1 | [[kurrent\|@mmmnt-feat-adapter-kurrent]] | service | KurrentDB's `$all` log as the capture window, with a fence-marker settle |
+| `@mmmnt/feat-adapter-neo4j` | 0.18.1 | [[neo4j\|@mmmnt-feat-adapter-neo4j]] | service | A snapshot diff of the namespace's graph, node and relationship seeds |
+| `@mmmnt/feat-adapter-redis` | 0.18.1 | [[redis\|@mmmnt-feat-adapter-redis]] | service | A snapshot diff of the namespace's keys |
+| `@mmmnt/feat-adapter-stripe` | 0.18.1 | [[stripe\|@mmmnt-feat-adapter-stripe]] | service | The Stripe Events API as the capture window |
+| `@mmmnt/feat-fault-proxy` | 0.18.1 | [[fault-proxy\|@mmmnt-feat-fault-proxy]] | library | Transport faults (timeout, reset, partition, broker loss) through Toxiproxy, for the product adapters |
 
 ## Editor and CI
 

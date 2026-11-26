@@ -4,7 +4,7 @@
 
 Feature is the `.feat` execution specification language and its toolchain. A `.feat` file is the spec for one command, query, policy, projection or saga. It instructs the builder, a person or an AI agent; it predicts every observable effect of each scenario; and it compiles, deterministically, into a complete Vitest suite. An effect the system produces that the spec did not predict is a failure. The same spec compiles to the same test file, byte for byte, every time, so CI can check that the committed tests are the ones the specs say.
 
-The current version is **0.18.0**. Every `@mmmnt` package is released at that version. Feature needs Node.js 22 or newer.
+The current version is **0.18.1**. Every `@mmmnt` package is released at that version. Feature needs Node.js 22 or newer.
 
 ## From design to running code
 
